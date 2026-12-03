@@ -3,7 +3,7 @@ FROM texlive/texlive:latest@sha256:07e8062637249c4f780ca59f42cc2ed592bc2dc1db432
 # Java 補助ツールは対象外。古い bundled ライブラリを最終イメージへ持ち込まない。
 RUN find /usr/local/texlive/2026 -type f -name '*.jar' -delete
 
-FROM debian:trixie-slim@sha256:a72b4433de1cf7d6bae0c4cee74d0547f58601a643b3375f070c51600d63b6b2
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 ARG NODE_VERSION=24.22.2
 ENV LANG=C.UTF-8 LC_ALL=C.UTF-8
 COPY --from=texlive-source /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
