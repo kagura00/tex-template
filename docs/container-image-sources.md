@@ -29,6 +29,12 @@
 
 TeX Live 2026の `/usr/local/texlive/2026` とCA証明書を取得し、Debianの最終ステージへコピーする。TeX Liveのマクロ・フォントはfull schemeをもとにし、documentation/sourceとJava用JARは含めない。元のTeXイメージのOS全体を最終環境として使う構成ではない。通常起動時に `tlmgr update` は実行しない。
 
+## arm64 の Asymptote
+
+TeX Live に `asy` がない arm64 環境では、[Debian trixie の asymptote](https://packages.debian.org/trixie/asymptote) から実行ファイル、付属データ、ライセンスを取得する。Debian 版の TeX Live を重ねて導入しないため、APT が検証した deb から必要なファイルを展開する。ライブラリは APT で導入する。標準の PDF 作図をサポートし、画像変換を必要とする追加機能は検証対象外。
+
+この場合、asy 本体は dpkg のインストール一覧や、それに依存する OS 監査には含まれない。実際の版は `asy --version`、配布パッケージの版は `/usr/share/doc/asymptote/package-version` で確認し、Debian stable/security の更新をキャッシュなしで再構築して取り込む。amd64 は TeX Live 付属版を使用する。
+
 ## 追加の取得元
 
 - Node.js 24.24.0: `https://nodejs.org/dist/v24.24.0/` の公式Linuxバイナリ。amd64/arm64別のSHA-256をDockerfile内で照合する。

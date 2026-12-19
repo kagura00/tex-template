@@ -74,4 +74,21 @@ RUN npm ci --prefix /opt/textlint --omit=dev --ignore-scripts --no-audit && \
     npm --version && textlint --version && \
     tlmgr path add && \
     ln -s /opt/textlint/node_modules/.bin/textlint /usr/local/bin/textlint
+# TeX Live の arm64 版に asy がない場合だけ Debian stable の公式バイナリを使用。
+# Debian 版 TeX Live の重複導入を避け、実行時ライブラリと asy のデータを取得する。
+RUN set -eu; \
+    if [ "$(dpkg --print-architecture)" = arm64 ] && ! command -v asy >/dev/null; then \
+      apt-get update; \
+      DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+        libboost-filesystem1.83.0 libfftw3-double3 libgc1 libglew2.2 libgsl28 libsigsegv2; \
+      temp="$(mktemp -d)"; cd "$temp"; \
+      apt-get download asymptote; \
+      dpkg-deb -x asymptote_*.deb pkg; \
+      install -m 0755 pkg/usr/bin/asy /usr/bin/asy; \
+      cp -a pkg/usr/share/asymptote /usr/share/; \
+      cp -a pkg/usr/share/doc/asymptote /usr/share/doc/; \
+      dpkg-deb -f asymptote_*.deb Package Version Architecture > /usr/share/doc/asymptote/package-version; \
+      cd /; rm -rf -- "$temp" /var/lib/apt/lists/*; \
+    fi; \
+    asy --version
 WORKDIR /workspaces

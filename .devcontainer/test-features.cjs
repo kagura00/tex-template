@@ -164,9 +164,9 @@ try {
   });
   check('Asymptote PDF figure', () => {
     const dir = fixture('asy');
-    fs.writeFileSync(path.join(dir, 'sample.asy'), 'size(100);\ndraw((0,0)--(1,1));\n');
+    fs.writeFileSync(path.join(dir, 'sample.asy'), 'size(100);\ndraw((0,0)--(1,1));\nlabel("ASYPDF",(0,0));\n');
     run('asy', ['-noV', '-f', 'pdf', 'sample.asy'], dir);
-    assertPdf(path.join(dir, 'sample.pdf'));
+    assertPdf(path.join(dir, 'sample.pdf'), 'ASYPDF');
   });
   check('gnuplot PDF figure', () => {
     const dir = fixture('gnuplot');

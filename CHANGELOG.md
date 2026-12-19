@@ -9,6 +9,7 @@
 - Debian 13 と TeX Live 2026 の取得元を更新。Node.js 24.24.0、npm 12.2.3、textlint 16.1.4、日本語校正ルール、glob 14.0.9、minimatch 11.0.19 に更新。
 - Windows の予約名を避けて補助出力を `aux/` から `build/` へ移動。手動 Clean は対象原稿の既知の補助ファイルだけを処理。サンプル PDF は `docs/sample.pdf`、原稿の出力は引き続き `out/`。
 - VS Code Server のデータ・拡張の保存先をプロジェクトごとに分離。旧ボリュームは自動削除・複製しない。
+- arm64 の TeX Live にない Asymptote を Debian 公式パッケージから補い、文字入り PDF の作図を検査。
 - CI で amd64 と arm64、VS Code 1.143.0 と安定版を検査。依存監査と機能検査を分離し、ログ欠落と各シェルファイルの構文も検出。残存指摘は[検証記録](docs/security-status.md)を参照。
 
 ### TeX PDF Review 0.2.0

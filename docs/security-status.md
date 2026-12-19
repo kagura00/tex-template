@@ -14,6 +14,7 @@ Debian stable/security と公式配布物の更新を優先する。Windows の 
 - 更新後のコンテナ依存と拡張の開発依存を含む両 lockfile は npm audit で指摘 0 件。完成イメージにある npm 本体の同梱物は別途検査した。
 - 残る修正版ありの High 22 件は npm 12.2.3 同梱の tar 7.5.22。単体の修正先は 8.0.0。ローカル執筆用の配布方針により、公式 npm 安定版の同梱内容を維持する。[対象一覧](../.devcontainer/npm-bundled-tar.json)は npm と tar の版、パス、重大度、ID を絞り、全件報告する。新しい npm 安定版は別ジョブで検出し、更新時に例外を再評価する。他の修正可能な High/Critical は CI 失敗となる。
 - Critical は libxml2 の [CVE-2026-6653](https://security-tracker.debian.org/tracker/CVE-2026-6653) で、今回の Debian 検査は修正版未提示。信頼できない原稿・PDF・XML・パッケージは扱わない。閲覧・ビルドがローカルでも、処理するファイルや依存先からのリスクは残る。
+- arm64 で TeX Live に含まれない Asymptote の実行ファイルは Debian 公式パッケージから抽出する。[取得元と OS 検査の範囲](container-image-sources.md#arm64-の-asymptote)も確認する。
 - スキャンの失敗時にも、イメージ構築済みであれば機能検査を実施する。古い数字を現在値として流用せず、対象コミットの CI サマリーを確認する。
 
 ---
