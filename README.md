@@ -6,9 +6,11 @@ VS Code の Dev Container 環境で LaTeX 原稿を書くためのテンプレ�
 初期状態では LuaLaTeX を前提にしています。`textlint`、`chktex`、`latexindent`、PDF プレビュー、各種スニペットもあわせて使えるようにしてあります。
 Docker と VS Code が動く環境であれば、Windows、macOS、Linux のいずれでも使えます。
 
+**配布版 1.0.0**　[ZIP・レビュー用VSIX](https://github.com/kagura00/tex-template/releases/latest) ／ [変更履歴](CHANGELOG.md) ／ [原稿を残した更新・旧環境への復旧](docs/updating.md)
+
 ## クイックスタート
 
-1. 基本は `Code > Download ZIP` でダウンロードして使う。GitHub リポジトリとして管理・公開したい場合のみ `Use this template` を使う
+1. 安定版は Releases からテンプレート ZIP を取得する。開発中の main は `Code > Download ZIP` で取得できる。GitHub リポジトリとして管理・公開したい場合のみ `Use this template` を使う
 2. 取得したフォルダ（ZIP の場合は展開したフォルダ）を VS Code で開く
 3. `Dev Containers: Reopen in Container` を実行する
 4. `main.tex` を保存する
@@ -95,13 +97,13 @@ ZIP 展開後のフォルダ（または作成したリポジトリ）を VS Cod
 ### 単一ファイルで書く
 
 - `main.tex` を編集して保存(ctrlキー + S)すると、自動でビルドが走ります
-- PDF は `out/`、補助ファイルやログは `aux/` に出力されます
+- PDF は `out/`、補助ファイルやログは `build/` に出力されます
 - SyncTeX 用の `*.synctex.gz` は PDF と同じ `out/` に置かれます
 - PDF は VS Code のタブで開けます
 - ソースと PDF の相互ジャンプも使えます
 - 参考文献を更新したときも、通常は `latexmk` が BibTeX まで自動で回します
 - サンプル本文と既定の校正方針は `，` と `．` を前提にしています。句読点を変えたい場合は `.textlintrc.js` の `periodMark` や `commaMark` を調整してください
-- `out/main.pdf` は初期状態のサンプル PDF として追跡しています。本文を書き始めるとこのファイルが更新されます
+- [配布用サンプル](docs/sample.pdf) は原稿の出力と分けています。`out/main.pdf` はローカルで生成し、Git の追跡対象から除外します。
 
 初期の `main.tex` は `ltjsarticle` を使った最小構成です。
 日本語文書を LuaLaTeX で書き始めるための土台として置いてあります。
@@ -183,7 +185,7 @@ ZIP 展開後のフォルダ（または作成したリポジトリ）を VS Cod
 
 そのため、子ファイルを開いたままでも、`main.tex` をルートにしたまま手動ビルドできます。
 また、ルートファイル名を `main.tex` 以外に変えていても、近いディレクトリ内でルート候補が 1 つだけならそのまま拾えます。
-`LaTeX: Clean` は `out/` の PDF と `*.synctex.gz` を残し、`aux/` の補助ファイルだけを片付けます。
+`LaTeX: Clean` は `out/` の PDF と `*.synctex.gz` を残し、`build/` の対象原稿と同名の既知の補助ファイルだけを片付けます。
 
 ### エンジン切り替え
 
@@ -223,7 +225,7 @@ Word などで表紙だけを別に作り、PDF として 1 ページ目へ差�
 
 - 保存時の自動ビルド
 - `out/` への PDF 出力
-- `aux/` への補助ファイル集約
+- `build/` への補助ファイル集約
 - PDF プレビューと SyncTeX
 - `latexindent` による整形
 - `chktex` による LaTeX の lint
@@ -259,8 +261,10 @@ Word などで表紙だけを別に作り、PDF として 1 ページ目へ差�
 一方で、同じ PC を別の人が使う場合や、Docker volume ごと引き継ぐ場合は状態が残ります。
 個人用拡張を使った後に状態を消したい場合は、拡張側で sign out したうえで、必要に応じて次を削除してください。
 
-- `tex-template-vscode-server-data`
-- `tex-template-vscode-server-extensions`
+- `tex-template-${devcontainerId}-vscode-server-data`
+- `tex-template-${devcontainerId}-vscode-server-extensions`
+
+`${devcontainerId}` はプロジェクトごとに決まります。旧版の共有ボリュームから個人設定や下書きは自動コピーされません。[移行時の注意](docs/updating.md#vs-code-の状態)を参照してください。
 
 ### 補助ツールについて
 
@@ -284,9 +288,9 @@ Word などで表紙だけを別に作り、PDF として 1 ページ目へ差�
 
 ## PDFレビュー（任意）
 
-PDF上でコメントを付けて受け渡すための自作拡張 **TeX PDF Review** を [extensions/pdf-review](extensions/pdf-review/README.md) に用意しています。PDF上の範囲選択・コメント・返信・解決状態の共有と、執筆側のSyncTeXによるTeXへの移動に対応します。既存のLaTeX WorkshopのPDF表示も引き続き利用できます。
+PDF上でコメントを付けて受け渡すための自作拡張 **TeX PDF Review** を [extensions/pdf-review](extensions/pdf-review/README.md) に用意しています。PDF上の範囲選択・コメント・返信・解決状態の共有と、執筆側のSyncTeXによるTeXへの移動に対応します。コメントの検索・未対応の巡回・複数レビューの統合・注釈付きPDFの入出力・改訂版への引き継ぎにも対応します。既存のLaTeX WorkshopのPDF表示も引き続き利用できます。
 
-Dev Containerでは、接続後の `postAttachCommand` が固定依存から未公開VSIXを作成し、コンテナ側へ自動導入します。ZIPから取得した場合も同じです。**初回接続時はネットワークと導入処理の完了待ちが必要**で、その後PDFの右クリックから利用できます。再接続時はソースと導入済みバージョンを確認し、変更がなければ構築・再導入を省略します。生成物はユーザーのキャッシュに置き、原稿フォルダーには作りません。
+Dev Containerでは、接続後の `postAttachCommand` が固定依存からVSIXを作成し、コンテナ側へ自動導入します。ZIPから取得した場合も同じです。**初回接続時はネットワークと導入処理の完了待ちが必要**で、その後PDFの右クリックから利用できます。再接続時はソースと導入済みバージョンを確認し、変更がなければ構築・再導入を省略します。生成物はユーザーのキャッシュに置き、原稿フォルダーには作りません。
 
 既存のコンテナへこの設定を反映するには `Dev Containers: Rebuild Container` を実行してください。導入に失敗した場合はログにエラーを表示します。コンテナ内のターミナルで `node .devcontainer/install-pdf-review.cjs` を実行すると再試行できます。利用者が拡張を無効にした設定は自動で有効化しません。
 
@@ -345,7 +349,7 @@ README では、最初によく使うものだけ挙げます。
 |-- .textlintignore
 |-- .textlintrc.js
 |-- references.bib
-|-- aux/
+|-- build/
 |-- images/
 |-- out/
 `-- main.tex
@@ -366,7 +370,7 @@ README では、最初によく使うものだけ挙げます。
 - `docs/snippets.md`: スニペットの日本語ガイド
 - `.devcontainer/`: コンテナの構成。Node.js と textlint 関連依存もここで固定
 - `.github/workflows/ci.yml`: コンテナ構築、textlint、サンプル PDF 生成の自動確認
-- `aux/`: 補助ファイルとログの出力先
+- `build/`: 補助ファイルとログの出力先
 - `images/`: 画像置き場。`sample.drawio.png` を編集例として同梱
 - `out/`: PDF と SyncTeX ファイルの出力先
 
@@ -425,7 +429,7 @@ Node.js は LTS の特定バージョンと公式 SHA-256、npm 本体は Docker
 - Windows では Docker Desktop の起動直後は安定するまで少し待ってから `Dev Containers: Reopen in Container` をやり直す
 - Docker を再起動した後も改善しない場合は、VS Code 側で `Developer: Reload Window` を試す
 
-### `aux/tmp1.tmp` や `lualatex*.fls: Permission denied` が出る
+### `build/tmp1.tmp` や `lualatex*.fls: Permission denied` が出る
 
 - `.devcontainer/` 配下を更新した後は `Dev Containers: Rebuild Container` を実行する
 - 更新後のコンテナでは起動時に `.devcontainer/prepareWorkspace.sh` で権限を整える
@@ -451,16 +455,16 @@ Node.js は LTS の特定バージョンと公式 SHA-256、npm 本体は Docker
 - ベースイメージを更新する: `.devcontainer/Dockerfile`
 - textlint 関連を更新する: `.devcontainer/package.json` と `.devcontainer/package-lock.json`
 
-Dockerfile の OS と TeX Live の digest は Dependabot で更新を監視します。TeX Live の年度を変える場合はコピー元パスも合わせて更新してください。
+Dockerfile の OS と TeX Live の digest は Dependabot で更新を監視します。TeX Live の年度を変える場合はDockerfile の `TEXLIVE_YEAR` も合わせて更新してください。
 Node.js はバージョンと公式 SHA-256 をセットで更新します。`glob` / `minimatch` は textlint と npm CLI の両方で修正版を共有しています。上流の依存要件が追従したら override と npm 側の共有リンクの撤去を検討してください。CI では npm の実インストール操作も検証します。
 
 ## セキュリティと保守
 
 更新時の検証範囲と修正版未提供の指摘は [セキュリティ検証記録](docs/security-status.md) を参照してください。
 
-- CI は週次・push・PR・手動で実行し、npm 監査、Node.js の修正リリースとサポート期限、完成イメージの High/Critical 検査、ZIP 相当のビルドとパス検査を行います。脆弱性は未修正分も含めてジョブのサマリーに表示し、修正版のある指摘で失敗させます。加えてエンジン別 PDF、Biber、minted、索引、作図、HTML/EPUB、フォント名指定などの機能テストも実行します。未修正の脆弱性までゼロと保証するものではありません。
+- CI は週次・push・PR・手動で実行し、npm 監査、Node.js の修正リリースとサポート期限、完成イメージの High/Critical 検査、ZIP 相当のビルドとパス検査を行います。脆弱性は未修正分も含めてジョブのサマリーに表示し、修正版のある High/Critical で失敗させます。例外は最新 npm 12.2.3 同梱の tar 7.5.22 について記録した High 22件のみです。npm の安定版が変わると再確認を求めます。加えてエンジン別 PDF、Biber、minted、索引、作図、HTML/EPUB、フォント名指定などの機能テストも実行します。未修正の脆弱性までゼロと保証するものではありません。
 - 更新後は `Dev Containers: Rebuild Container Without Cache` を実行してください。既存コンテナはファイル更新だけでは置き換わりません。
 - 定期的に Docker Desktop、VS Code、Dev Containers とコンテナ内拡張も更新してください。拡張の最新版はロックファイルの対象外です。
 - TeX 原稿、`.latexmkrc`、textlint の設定・プラグインはコードを実行できます。信頼できない原稿や設定をそのままビルドしないでください。
-- 手動タスクの root はワークスペース内に限定します。外部への root 指定、循環参照、出力先 `aux/` / `out/` のシンボリックリンクは拒否します。
+- 手動タスクの root はワークスペース内に限定します。外部への root 指定、循環参照、出力先 `build/` / `out/` のシンボリックリンクは拒否します。
 - sudo は `/workspaces/` 配下（CI は `/workspace`）の出力先を整える補助処理だけに限定しています。一般コマンドへの無制限の昇格は許可しません。

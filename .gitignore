@@ -1,7 +1,12 @@
 # LaTeX の補助ファイル
 aux/
+build/
+*.pdfreview
+.devcontainer/node_modules/
+**/out/*.synctex.gz
 
 # 何らかの理由で out/ 側に補助ファイルが出ても追跡しない
+out/*.pdf
 out/*.aux
 out/*.bbl
 out/*.bcf

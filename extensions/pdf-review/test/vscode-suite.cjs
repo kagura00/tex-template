@@ -10,8 +10,8 @@ exports.run = async () => {
   await extension.activate();
   const commands = await vscode.commands.getCommands(true);
   assert.ok(commands.includes('pdfReview.open'));
-  assert.ok(commands.includes('pdfReview.export'));
-  const pdf = await fs.readFile(path.resolve(__dirname, '../../../out/main.pdf'));
+  for (const id of ['export', 'merge', 'transfer', 'importAnnotations', 'exportAnnotations']) assert.ok(commands.includes('pdfReview.' + id));
+  const pdf = await fs.readFile(path.resolve(__dirname, '../../../docs/sample.pdf'));
   const review = model.create(pdf, 'actual-sample.pdf');
   const file = path.join(process.env.REVIEW_VSCODE_FIXTURES, 'sample.pdfreview');
   await fs.writeFile(file, JSON.stringify(review));

@@ -12,12 +12,13 @@ function setBusy(value) {
   for (const node of document.querySelectorAll('#comments-panel button, .comment-marker, #context-add, #add-comment, #region-mode, #comment-body')) node.disabled = value;
 }
 function send(type, payload = {}) {
+  if (!ui.pdf || ui.pdfHash !== ui.review?.pdf.sha256) return Promise.reject(new Error('PDFの読み込み完了をお待ちください。'));
   if (ui.busy) return Promise.reject(new Error('処理が完了するまでお待ちください。'));
   setBusy(true);
   const requestId = crypto.randomUUID();
   return new Promise((resolve, reject) => {
     pending.set(requestId, { resolve, reject });
-    vscode.postMessage({ type, requestId, version: ui.version, ...payload });
+    vscode.postMessage({ type, requestId, version: ui.version, reviewId: ui.review.id, pdfHash: ui.review.pdf.sha256, ...payload });
   });
 }
 async function operation(op) {
@@ -49,7 +50,7 @@ function selectThread(id, scrollPdf = false) {
   renderThreads(); drawAll();
   const card = document.querySelector(`.thread[data-id="${CSS.escape(id)}"]`);
   card?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-  if (scrollPdf) {
+  if (scrollPdf && !thread.anchor.pending) {
     const page = ui.pages[thread.anchor.page - 1];
     if (page) {
       const [, top] = viewportRect(page, thread.anchor.rects[0]);
@@ -78,26 +79,33 @@ async function compose(draft) {
   $('composer').scrollIntoView({ block: 'nearest' });
   $('comment-body').focus();
   persistDraft();
-  drawAll();
+  renderThreads(); drawAll();
 }
 function persistDraft() {
   if (!ui.review) return;
-  vscode.postMessage({ type: 'draft', value: ui.draft ? { reviewId: ui.review.id, pdfHash: ui.review.pdf.sha256,
+  vscode.postMessage({ type: 'draft', reviewId: ui.review.id, pdfHash: ui.review.pdf.sha256, value: ui.draft ? { reviewId: ui.review.id, pdfHash: ui.review.pdf.sha256,
     author: $('author').value.slice(0, 100), draft: { ...ui.draft, body: $('comment-body').value.slice(0, 20000) } } : null });
 }
-function clearDraft() { ui.draft = null; $('composer').hidden = true; $('comment-body').value = ''; persistDraft(); drawAll(); }
+function clearDraft() { ui.draft = null; $('composer').hidden = true; $('comment-body').value = ''; persistDraft(); renderThreads(); drawAll(); }
 
+function visibleThreads() {
+  const query = $('search').value.trim().toLocaleLowerCase();
+  return ui.review.threads.filter(thread => (thread.status === 'open' || $('show-resolved').checked) &&
+    (!query || [thread.anchor.quote, ...thread.messages.flatMap(m => [m.author, m.body])].some(s => s.toLocaleLowerCase().includes(query))))
+    .sort((a, b) => a.anchor.page - b.anchor.page || a.anchor.point.y - b.anchor.point.y || a.anchor.point.x - b.anchor.point.x);
+}
 function renderThreads() {
   const container = $('threads'); container.replaceChildren();
   const open = ui.review.threads.filter(t => t.status === 'open').length;
   $('open-count').textContent = String(open);
-  const threads = ui.review.threads.filter(t => t.status === 'open' || $('show-resolved').checked);
-  if (!threads.length) container.append(el('p', 'empty', ui.review.threads.length ? '未対応のコメントはありません。' : '文章を選択して右クリック、または「図表の範囲指定」でコメントを追加できます。'));
+  const threads = visibleThreads();
+  $('match-count').textContent = `${threads.length}件`;
+  if (!threads.length) container.append(el('p', 'empty', $('search').value ? '一致するコメントはありません。' : ui.review.threads.length ? '未対応のコメントはありません。' : '文章を選択して右クリック、または「図表の範囲指定」でコメントを追加できます。'));
   for (const thread of threads) {
     const card = el('article', `thread ${thread.status === 'resolved' ? 'resolved' : ''} ${thread.id === ui.selected ? 'selected' : ''}`);
     card.dataset.id = thread.id;
     const heading = el('div', 'thread-heading');
-    heading.append(button(`p.${thread.anchor.page} ${thread.status === 'resolved' ? '解決済み' : '未対応'}`, () => selectThread(thread.id, true)),
+    heading.append(button(`${thread.anchor.pending ? '要配置' : 'p.' + thread.anchor.page} ${thread.status === 'resolved' ? '解決済み' : '未対応'}`, () => selectThread(thread.id, true)),
       button(thread.status === 'resolved' ? '再開' : '解決', () => operation({ type: 'resolve', threadId: thread.id })));
     card.append(heading, el('blockquote', 'thread-quote', thread.anchor.quote || '図表・領域へのコメント'));
     for (const message of thread.messages) {
@@ -106,13 +114,23 @@ function renderThreads() {
       meta.append(el('strong', '', message.author), time);
       if (message.updatedAt) meta.append(el('span', '', '編集済み'));
       const actions = el('div', 'message-actions');
-      actions.append(button('編集', () => compose({ type: 'editMessage', threadId: thread.id, messageId: message.id, body: message.body })),
+      actions.append(button('編集', () => compose({ type: 'editMessage', threadId: thread.id, messageId: message.id, body: message.body, originalBody: message.body })),
         button('削除', () => operation({ type: 'deleteMessage', threadId: thread.id, messageId: message.id })));
       node.append(meta, el('p', 'message-body', message.body), actions); card.append(node);
     }
     const actions = el('div', 'actions');
-    actions.append(button('返信', () => compose({ type: 'reply', threadId: thread.id })),
-      button('TeXへ移動', () => send('navigate', { threadId: thread.id })));
+    actions.append(button('返信', () => compose({ type: 'reply', threadId: thread.id })));
+    if (!thread.anchor.pending) {
+      actions.append(button('TeXへ移動', () => send('navigate', { threadId: thread.id })));
+    } else if (ui.draft?.type === 'addThread' && !ui.draft.anchor?.pending) {
+      actions.append(button('選択範囲に配置', async () => {
+        const draft = ui.draft;
+        if (draft?.type !== 'addThread' || $('comment-body').value) throw new Error('配置する場合は本文を空にしてください。');
+        await operation({ type: 'attach', threadId: thread.id, anchor: draft.anchor });
+        if (ui.draft === draft) clearDraft();
+        selectThread(thread.id, true);
+      }));
+    } else actions.append(el('span', '', '新しい範囲を選択して「コメントを追加」または「図表の範囲指定」を使ってください。'));
     card.append(actions);
     card.addEventListener('click', event => { if (!event.target.closest('button,textarea,input')) selectThread(thread.id, false); });
     container.append(card);
@@ -159,7 +177,7 @@ function captureSelection() {
 function drawPage(page) {
   page.annotations.replaceChildren();
   page.element.querySelectorAll('.comment-marker').forEach(n => n.remove());
-  const threads = ui.review.threads.filter(t => t.anchor.page === page.number && (t.status === 'open' || $('show-resolved').checked));
+  const threads = visibleThreads().filter(t => !t.anchor.pending && t.anchor.page === page.number);
   const markerTops = [];
   for (const thread of threads) {
     for (const rect of thread.anchor.rects) {
@@ -199,23 +217,43 @@ async function renderPage(page) {
     if (generation !== ui.generation) return;
     page.rendered = true; page.element.dataset.rendered = 'true';
   } catch (e) { if (!/cancel/i.test(e.name)) error(`ページ${page.number}: ${e.message}`); }
-  finally { page.rendering = false; }
+  finally {
+    page.rendering = false;
+    if (!page.near || generation !== ui.generation) releasePage(page);
+  }
 }
 
+function releasePage(page) {
+  if (page.rendering) return;
+  page.canvas.width = page.canvas.height = 0;
+  page.rendered = false;
+  delete page.element.dataset.rendered;
+  page.textLayer.replaceChildren();
+  page.pdfPage.cleanup();
+}
+function clearPages() {
+  ui.generation++;
+  ui.observer?.disconnect();
+  for (const page of ui.pages) {
+    page.near = false;
+    page.renderTask?.cancel();
+    page.textTask?.cancel();
+    releasePage(page);
+  }
+  ui.pages = [];
+  $('pages').replaceChildren();
+}
 async function layoutPages() {
-  ui.generation++; ui.observer?.disconnect();
-  for (const page of ui.pages) { page.renderTask?.cancel(); page.textTask?.cancel(); }
+  clearPages();
   const previousPage = Number($('page-number').value) || 1;
   const generation = ui.generation;
-  ui.pages = []; $('pages').replaceChildren();
   ui.observer = new IntersectionObserver(entries => {
     for (const entry of entries) {
       const page = ui.pages[Number(entry.target.dataset.page) - 1];
-      if (entry.isIntersecting && page) renderPage(page);
-      // テキストは選択・検索用に残し、遠くのページのビットマップを解放する。
-      else if (page?.rendered && Math.abs(page.element.getBoundingClientRect().top) > innerHeight * 4) {
-        page.canvas.width = 0; page.canvas.height = 0; page.rendered = false; page.textLayer.replaceChildren();
-      }
+      if (!page || generation !== ui.generation || page.element !== entry.target) continue;
+      page.near = entry.isIntersecting;
+      if (page.near) renderPage(page);
+      else releasePage(page);
     }
   }, { root: $('pdf-scroll'), rootMargin: '1200px 0px' });
   for (let number = 1; number <= ui.pdf.numPages; number++) {
@@ -239,22 +277,38 @@ async function layoutPages() {
 
 async function loadPdf(review) {
   if (ui.pdfHash === review.pdf.sha256) return;
-  ui.pdfHash = review.pdf.sha256;
+  ui.pdfHash = null;
   $('loading').hidden = false; $('app').setAttribute('aria-busy', 'true');
-  ui.generation++; ui.observer?.disconnect();
-  for (const page of ui.pages) { page.renderTask?.cancel(); page.textTask?.cancel(); }
-  if (ui.pdf) await ui.pdf.destroy();
+  clearPages();
+  const old = ui.loadingTask;
+  ui.pdf = null;
+  if (old) await old.destroy();
   const data = Uint8Array.from(atob(review.pdf.data), c => c.charCodeAt(0));
-  ui.pdf = await pdfjs.getDocument({ data, cMapUrl: new URL('./pdfjs/cmaps/', import.meta.url).href, cMapPacked: true,
+  ui.loadingTask = pdfjs.getDocument({ data, cMapUrl: new URL('./pdfjs/cmaps/', import.meta.url).href, cMapPacked: true,
     standardFontDataUrl: new URL('./pdfjs/standard_fonts/', import.meta.url).href, wasmUrl: new URL('./pdfjs/wasm/', import.meta.url).href,
-    isEvalSupported: false, enableXfa: false }).promise;
+    isEvalSupported: false, enableXfa: false });
+  ui.pdf = await ui.loadingTask.promise;
   await layoutPages();
+  ui.pdfHash = review.pdf.sha256;
 }
 
-window.addEventListener('message', handle(async event => {
-  const message = event.data;
+let stateQueue = Promise.resolve();
+async function receive(message) {
   if (message.type === 'state') {
-    ui.version = message.version; ui.review = message.review;
+    const incoming = message.review;
+    const changed = ui.review && (ui.review.id !== incoming.id || ui.review.pdf.sha256 !== incoming.pdf.sha256);
+    if (changed) {
+      ui.draft = null; ui.selected = null; ui.restoredDraft = false;
+      contextAnchor = null; region = null;
+      document.getSelection()?.removeAllRanges();
+      $('composer').hidden = $('context-menu').hidden = true;
+      $('comment-body').value = $('search').value = '';
+      $('page-number').value = '1';
+      $('region-mode').setAttribute('aria-pressed', 'false');
+      $('pdf-scroll').classList.remove('region-select');
+      error('レビューが切り替わりました。前の下書きは元のレビューで復元できます。');
+    }
+    ui.version = message.version; ui.review = incoming;
     if (!ui.authorEdited) $('author').value = message.author || '';
     $('document-name').textContent = ui.review.pdf.name; document.title = `${ui.review.pdf.name} — PDFレビュー`;
     $('save-status').textContent = message.dirty ? '未保存の変更があります（Ctrl+Sで保存）' : '保存済み · .pdfreviewファイルを渡すとPDFとコメントを共有できます';
@@ -278,12 +332,37 @@ window.addEventListener('message', handle(async event => {
         if (!targetExists) error('返信・編集先が削除されています。下書きを新しいコメントとして復元しました。');
       }
     }
-    await loadPdf(ui.review); drawAll();
+    if (ui.pdfHash !== incoming.pdf.sha256) {
+      if (!incoming.pdf.data) { vscode.postMessage({ type: 'ready' }); return; }
+      try { await loadPdf(incoming); }
+      catch (e) {
+        clearPages(); ui.pdf = null; ui.pdfHash = null;
+        $('loading').hidden = true; $('app').setAttribute('aria-busy', 'false');
+        throw new Error('PDFの読み込みに失敗しました。レビューを開き直してください。' + e.message);
+      }
+    }
+    delete incoming.pdf.data;
+    drawAll();
   } else if (message.type === 'ack') {
     const request = pending.get(message.requestId); pending.delete(message.requestId); setBusy(false);
     if (request) message.error ? request.reject(new Error(message.error)) : request.resolve(message);
   } else if (message.type === 'error') error(message.message);
-}));
+}
+window.addEventListener('message', event => {
+  stateQueue = stateQueue.then(() => receive(event.data)).catch(e => error(e.message));
+});
+$('search').addEventListener('input', () => { if (ui.review) { renderThreads(); drawAll(); } });
+for (const [id, step] of [['prev-open', -1], ['next-open', 1]]) {
+  $(id).addEventListener('click', () => {
+    if (!ui.review) return;
+    const open = visibleThreads().filter(t => t.status === 'open');
+    if (!open.length) return error('一致する未対応のコメントはありません。');
+    error('');
+    const current = open.findIndex(t => t.id === ui.selected);
+    const next = current < 0 ? (step > 0 ? 0 : open.length - 1) : (current + step + open.length) % open.length;
+    selectThread(open[next].id, true);
+  });
+}
 $('author').addEventListener('input', () => { ui.authorEdited = true; if (ui.draft) persistDraft(); });
 $('comment-body').addEventListener('input', persistDraft);
 $('show-resolved').addEventListener('change', () => { if (ui.review) { renderThreads(); drawAll(); } });
@@ -310,8 +389,13 @@ $('composer').addEventListener('submit', event => {
   event.preventDefault();
   handle(async () => {
     if (!ui.draft) return;
-    const result = await operation({ ...ui.draft, body: $('comment-body').value });
-    if (!result.canceled) clearDraft();
+    const draft = ui.draft;
+    if (draft.type === 'editMessage') {
+      const latest = ui.review.threads.find(t => t.id === draft.threadId)?.messages.find(m => m.id === draft.messageId);
+      if (!latest || latest.body !== draft.originalBody) throw new Error('編集中にコメントが更新されました。入力を控え、最新の内容を確認して編集し直してください。');
+    }
+    const result = await operation({ ...draft, body: $('comment-body').value });
+    if (!result.canceled && ui.draft === draft) clearDraft();
   })();
 });
 $('cancel-comment').addEventListener('click', handle(async () => { if (!$('comment-body').value.trim() || await confirmDiscard()) clearDraft(); }));
@@ -339,7 +423,7 @@ $('pdf-scroll').addEventListener('click', event => {
   if (!element) return;
   const page = ui.pages[Number(element.dataset.page) - 1], box = element.getBoundingClientRect();
   const [x, y] = page.viewport.convertToPdfPoint(event.clientX - box.left, event.clientY - box.top);
-  const match = ui.review.threads.find(t => t.anchor.page === page.number && (t.status === 'open' || $('show-resolved').checked) && t.anchor.rects.some(r => x >= r[0] && x <= r[2] && y >= r[1] && y <= r[3]));
+  const match = visibleThreads().find(t => t.anchor.page === page.number && t.anchor.rects.some(r => x >= r[0] && x <= r[2] && y >= r[1] && y <= r[3]));
   if (match) selectThread(match.id);
 });
 let region = null;

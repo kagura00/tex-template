@@ -7,7 +7,7 @@ $lualatex = 'lualatex %O -synctex=1 -interaction=nonstopmode -file-line-error -h
 # 再実行回数と生成物の扱いは、増分ビルド寄りの設定にしておく。
 $max_repeat = 5;
 $cleanup_includes_generated = 0;
-$aux_dir = 'aux';
+$aux_dir = 'build';
 $out_dir = 'out';
 
 # 日本語文書で併用しやすい周辺コマンド。

@@ -39,7 +39,7 @@ async function host() {
   let sequence = 0;
   async function request(type, payload = {}) {
     const requestId = String(++sequence);
-    receive({ type, requestId, version: document.version, author: 'Reviewer', ...payload });
+    receive({ type, requestId, version: document.version, reviewId: review.id, pdfHash: review.pdf.sha256, author: 'Reviewer', ...payload });
     for (let i = 0; i < 100; i++) {
       const ack = events.find(event => event.type === 'ack' && event.requestId === requestId);
       if (ack) return ack;
@@ -48,8 +48,34 @@ async function host() {
     throw new Error('No response');
   }
   return { document, vscode, events, warnings, values, receive, request, update,
-    review: () => model.parse(text), draftKey: `draft:${uri.toString()}` };
+    review: () => model.parse(text), draftKey: `draft:${uri.toString()}:${review.id}:${review.pdf.sha256}` };
 }
+
+test('unchanged PDF is omitted on edits, but sent again on reload or replacement', async () => {
+  const h = await host(), thread = h.review().threads[0];
+  const states = () => h.events.filter(e => e.type === 'state');
+  assert.ok(states()[0].review.pdf.data);
+  const ack = await h.request('operation', { operation: { type: 'resolve', threadId: thread.id } });
+  assert.equal(ack.error, undefined);
+  assert.ok(states().length > 1);
+  assert.ok(states().slice(1).every(e => !Object.hasOwn(e.review.pdf, 'data')));
+  h.receive({ type: 'ready' });
+  assert.ok(states().at(-1).review.pdf.data);
+  const fresh = model.create(Buffer.from('%PDF-1.5'), 'new.pdf');
+  h.update(fresh);
+  assert.equal(states().at(-1).review.pdf.data, fresh.pdf.data);
+  const stale = await h.request('operation', { operation: { type: 'addThread', anchor, body: 'old' } });
+  assert.match(stale.error, /更新/);
+  assert.equal(h.review().threads.length, 0);
+});
+
+test('host rejects stale edits even if a draft is restored on a newer version', async () => {
+  const h = await host(), thread = h.review().threads[0];
+  const operation = { type: 'editMessage', threadId: thread.id, messageId: thread.messages[0].id, originalBody: 'stale', body: 'overwrite' };
+  const ack = await h.request('operation', { operation });
+  assert.match(ack.error, /編集中/);
+  assert.equal(h.review().threads[0].messages[0].body, 'original');
+});
 
 test('resolve/delete preserve unrelated drafts; posting clears only the matching draft', async () => {
   const h = await host(), threadId = h.review().threads[0].id;

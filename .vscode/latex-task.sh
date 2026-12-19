@@ -50,7 +50,7 @@ require_workspace_path() {
 }
 
 extract_magic_root() {
-  sed -nE 's/^[[:space:]]*%[[:space:]]*!T[Ee]X[[:space:]]+root[[:space:]]*=[[:space:]]*(.+)$/\1/p' "$1" | head -n 1
+  sed -nE 's/^[[:space:]]*%[[:space:]]*!T[Ee]X[[:space:]]+root[[:space:]]*=[[:space:]]*(.+)$/\1/p' "$1" | head -n 1 | sed -E 's/[[:space:]]+$//'
 }
 
 has_documentclass() {
@@ -171,7 +171,7 @@ resolve_root_file() {
 root_file=$(resolve_root_file "$active_file" "$workspace_folder")
 root_dir=$(dirname "$root_file")
 root_name=$(basename "$root_file")
-aux_dir="$root_dir/aux"
+aux_dir="$root_dir/build"
 out_dir="$root_dir/out"
 
 if [ "$action" = "print-root" ]; then
@@ -191,20 +191,25 @@ cd "$root_dir"
 
 case "$action" in
   lualatex)
-    exec texfot latexmk -lualatex -synctex=1 -interaction=nonstopmode -file-line-error -halt-on-error -outdir=out -auxdir=aux "$root_name"
+    exec texfot latexmk -lualatex -synctex=1 -interaction=nonstopmode -file-line-error -halt-on-error -outdir=out -auxdir=build "$root_name"
     ;;
   lualatex-shell-escape)
-    exec texfot latexmk -lualatex -shell-escape -synctex=1 -interaction=nonstopmode -file-line-error -halt-on-error -outdir=out -auxdir=aux "$root_name"
+    exec texfot latexmk -lualatex -shell-escape -synctex=1 -interaction=nonstopmode -file-line-error -halt-on-error -outdir=out -auxdir=build "$root_name"
     ;;
   uplatex)
-    exec texfot latexmk -pdfdvi -latex="uplatex %O -synctex=1 -interaction=nonstopmode -file-line-error -halt-on-error %S" -outdir=out -auxdir=aux "$root_name"
+    exec texfot latexmk -pdfdvi -latex="uplatex %O -synctex=1 -interaction=nonstopmode -file-line-error -halt-on-error %S" -outdir=out -auxdir=build "$root_name"
     ;;
   platex)
-    exec texfot latexmk -pdfdvi -latex="platex %O -synctex=1 -interaction=nonstopmode -file-line-error -halt-on-error %S" -outdir=out -auxdir=aux "$root_name"
+    exec texfot latexmk -pdfdvi -latex="platex %O -synctex=1 -interaction=nonstopmode -file-line-error -halt-on-error %S" -outdir=out -auxdir=build "$root_name"
     ;;
   clean)
     mkdir -p "$aux_dir" "$out_dir"
-    find "$aux_dir" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
+    # 既存の build/ に置かれた別原稿や利用者のファイルは残す。
+    stem="${root_name%.*}"
+    for suffix in aux bbl bcf blg dvi fdb_latexmk fls glg glo gls idx ilg ind lof log lot nav out run.xml snm synctex.gz toc xdv; do
+      file="$aux_dir/$stem.$suffix"
+      if [ -f "$file" ] && [ ! -L "$file" ]; then rm -- "$file"; fi
+    done
     exit 0
     ;;
   *)

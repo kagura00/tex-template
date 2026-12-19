@@ -7,9 +7,9 @@
   "latex-workshop.latex.autoBuild.cleanAndRetry.enabled": true,
   // ビルド後に補助ファイルを消さず、増分ビルドを速くする
   "latex-workshop.latex.autoClean.run": "never",
-  // PDF は out/、補助ファイルは aux/ に分ける
+  // PDF は out/、補助ファイルは build/ に分ける
   "latex-workshop.latex.outDir": "%DIR%/out",
-  "latex-workshop.latex.auxDir": "%DIR%/aux",
+  "latex-workshop.latex.auxDir": "%DIR%/build",
   // shell-escape を手動選択しても、保存時は通常レシピへ戻す
   "latex-workshop.latex.recipe.default": "latexmk (LuaLaTeX)",
   // 分割原稿では % !TeX root = ... を使えるようにしておく
@@ -161,7 +161,7 @@
     "warning"
   ],
   "errorLens.excludePatterns": [
-    "**/aux/**",
+    "**/build/**",
     "**/out/**"
   ],
   "errorLens.followCursor": "closestProblem",
@@ -181,7 +181,7 @@
   },
   // 補助ファイルと PDF 出力は検索対象から外してノイズを減らす
   "search.exclude": {
-    "**/aux": true,
+    "**/build": true,
     "**/out": true
   },
   // LaTeX エディタの操作感

@@ -18,7 +18,36 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.24.0'
+          package-manager-cache: false
+      - name: Audit container lock
+        run: npm audit --prefix .devcontainer --package-lock-only --omit=dev
+      - name: Audit extension including tooling
+        if: ${{ !cancelled() }}
+        run: npm audit --prefix extensions/pdf-review --package-lock-only
+      - name: Check support and published updates
+        if: ${{ !cancelled() }}
+        run: node .devcontainer/check-node-security.mjs
+      - name: Check image policy tests
+        if: ${{ !cancelled() }}
+        run: node --test .devcontainer/security-policy.test.cjs
+
   pdf-review:
+    strategy:
+      fail-fast: false
+      matrix:
+        vscode: ['1.143.0', 'stable']
+    env:
+      VSCODE_TEST_VERSION: ${{ matrix.vscode }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     defaults:
@@ -30,18 +59,23 @@ jobs:
         with:
           persist-credentials: false
       - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '24.22.2'
+          node-version: '24.24.0'
           cache: npm
           cache-dependency-path: extensions/pdf-review/package-lock.json
-      - name: Install and audit extension dependencies
+      - name: Install extension dependencies
         run: |
-          npm ci --ignore-scripts
-          npm audit
+          npm ci --ignore-scripts --no-audit
+          npm run build
       - name: Check review persistence and source anchors
-        run: npm test
-      - name: Package unpublished VSIX
+        run: |
+          if ! command -v pdftotext; then
+            sudo apt-get update
+            sudo apt-get install -y poppler-utils
+          fi
+          REVIEW_POPPLER=1 npm test
+      - name: Package standalone VSIX
         run: npm run package
       - name: Check PDF review interactions
         run: |
@@ -54,7 +88,11 @@ jobs:
         run: xvfb-run -a node test/install.integration.cjs
 
   validate:
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     steps:
       - name: Check out repository
@@ -63,7 +101,7 @@ jobs:
           persist-credentials: false
 
       - name: Check shell syntax
-        run: bash -n .devcontainer/*.sh .vscode/latex-task.sh
+        run: for script in .devcontainer/*.sh .vscode/latex-task.sh; do bash -n "$script"; done
 
       - name: Reserve disk space for TeX Live and image scanning
         run: |
@@ -75,13 +113,8 @@ jobs:
           done
 
       - name: Build development image
+        id: image
         run: docker build --pull --file .devcontainer/Dockerfile --tag tex-template-ci .devcontainer
-
-      - name: Audit locked npm dependencies
-        run: docker run --rm --volume "${GITHUB_WORKSPACE}/.devcontainer:/audit:ro" --workdir /audit tex-template-ci npm audit --package-lock-only --omit=dev
-
-      - name: Check Node.js security releases and support lifetime
-        run: docker run --rm --volume "${GITHUB_WORKSPACE}/.devcontainer:/audit:ro" tex-template-ci node /audit/check-node-security.mjs
 
       - name: Scan completed image including unfixed vulnerabilities
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
@@ -93,11 +126,11 @@ jobs:
           format: json
           output: ${{ runner.temp }}/trivy-results.json
           scanners: vuln
-          version: v0.76.2
+          version: v0.77.0
           timeout: 15m
           cache-dir: ${{ runner.temp }}/trivy-cache
 
-      - name: Report all findings and reject fixable high and critical vulnerabilities
+      - name: Report all findings and enforce the image update policy
         run: |
           docker run --rm \
             --volume "${GITHUB_WORKSPACE}/.devcontainer:/audit:ro" \
@@ -107,6 +140,7 @@ jobs:
             tex-template-ci node /audit/check-image-security.cjs /trivy-results.json
 
       - name: Lint and build sample document
+        if: ${{ !cancelled() && steps.image.outcome == 'success' }}
         run: |
           docker run --rm \
             --user texlive \
@@ -120,7 +154,8 @@ jobs:
               test "$(bash .vscode/latex-task.sh print-root main.tex /workspace)" = /workspace/main.tex
               bash .vscode/latex-task.sh lualatex main.tex /workspace
               test -s out/main.pdf
-              ! grep -Eq "duplicate destination|undefined references|Citation .* undefined|Reference .* undefined" aux/main.log
-              bash .devcontainer/test-security.sh
+              test -s build/main.log
+              if grep -Eq "duplicate destination|undefined references|Citation .* undefined|Reference .* undefined" build/main.log; then exit 1; else test "$?" -eq 1; fi
               node .devcontainer/test-features.cjs
-              node extensions/pdf-review/test/synctex.integration.cjs'
+              node extensions/pdf-review/test/synctex.integration.cjs
+              bash .devcontainer/test-security.sh'

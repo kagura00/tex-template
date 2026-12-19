@@ -3,13 +3,13 @@
   "version": "1.0.0",
   "private": true,
   "dependencies": {
-    "textlint": "15.8.0",
+    "textlint": "16.1.4",
     "textlint-plugin-latex2e": "1.2.1",
-    "textlint-rule-preset-ja-spacing": "3.0.4",
-    "textlint-rule-preset-ja-technical-writing": "12.0.2"
+    "textlint-rule-preset-ja-spacing": "3.1.0",
+    "textlint-rule-preset-ja-technical-writing": "12.1.0"
   },
   "overrides": {
-    "glob": "14.0.3",
-    "minimatch": "11.0.4"
+    "glob": "14.0.9",
+    "minimatch": "11.0.19"
   }
 }

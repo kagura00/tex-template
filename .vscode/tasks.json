@@ -50,7 +50,7 @@
       "problemMatcher": []
     },
     {
-      // 現在ファイルの root と同じ aux/ を手動で空に戻したいとき用。
+      // 対象原稿の build/ 内の補助ファイルを片付ける。
       // PDF と synctex.gz は残したまま、補助ファイルだけを片付けたいときに使う。
       "label": "LaTeX: Clean",
       "type": "process",

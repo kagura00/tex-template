@@ -23,7 +23,7 @@ const exec = promisify(execFile);
     let cli = process.env.REVIEW_CODE_CLI;
     if (!cli) {
       const sdk = require('@vscode/test-electron');
-      const executable = await sdk.downloadAndUnzipVSCode('1.143.1');
+      const executable = await sdk.downloadAndUnzipVSCode(process.env.VSCODE_TEST_VERSION || '1.143.0');
       cli = sdk.resolveCliPathFromVSCodeExecutablePath(executable);
     }
     const cliArgs = ['--user-data-dir', path.join(scratch, 'user-data'), '--no-sandbox'];

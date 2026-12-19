@@ -18,7 +18,7 @@ try:
         next_fd = os.open(part, flags, dir_fd=fd)
         os.close(fd)
         fd = next_fd
-    for name in ('aux', 'out'):
+    for name in ('build', 'out'):
         try:
             os.mkdir(name, 0o775, dir_fd=fd)
         except FileExistsError:

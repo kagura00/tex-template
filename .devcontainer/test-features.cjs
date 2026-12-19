@@ -87,7 +87,7 @@ try {
     fs.cpSync(path.join(repo, 'images'), path.join(sample, 'images'), { recursive: true });
     task(sample, 'lualatex');
     assertPdf(path.join(sample, 'out/main.pdf'), 'はじめに');
-    const log = fs.readFileSync(path.join(sample, 'aux/main.log'), 'utf8');
+    const log = fs.readFileSync(path.join(sample, 'build/main.log'), 'utf8');
     if (/undefined references|Citation .* undefined|Reference .* undefined|duplicate destination/.test(log)) {
       throw new Error('Unresolved references or duplicate destinations');
     }
@@ -200,7 +200,7 @@ try {
   });
   check('Clean preserves PDF', () => {
     task(sample, 'clean');
-    if (fs.readdirSync(path.join(sample, 'aux')).length) throw new Error('Auxiliary files remain');
+    if (fs.readdirSync(path.join(sample, 'build')).length) throw new Error('Auxiliary files remain');
     assertPdf(path.join(sample, 'out/main.pdf'), 'はじめに');
   });
 } finally {

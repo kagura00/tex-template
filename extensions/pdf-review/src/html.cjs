@@ -23,6 +23,8 @@ function html(webview, extensionUri, vscode) {
 <aside id="comments-panel" aria-label="コメント">
   <div class="panel-heading"><h2>コメント</h2><label><input id="show-resolved" type="checkbox">解決済みも表示</label></div>
   <label class="author-label">表示名 <input id="author" maxlength="100" autocomplete="off"></label>
+  <div class="search-row"><input id="search" type="search" aria-label="コメントを検索" placeholder="本文・引用・表示名を検索"><span id="match-count" role="status"></span></div>
+  <div class="actions traversal"><button id="prev-open">前の未対応</button><button id="next-open">次の未対応</button></div>
   <div id="threads" aria-live="polite"></div>
   <form id="composer" hidden><strong id="composer-title">新しいコメント</strong><blockquote id="selection-quote"></blockquote>
     <label for="comment-body">コメント本文</label><textarea id="comment-body" maxlength="20000" rows="5" required></textarea>

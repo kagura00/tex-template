@@ -21,16 +21,16 @@
   // コンテナ側の VS Code 拡張本体と拡張状態を名前付き volume に逃がして、
   // Rebuild Container でも入れ直しや状態リセットを減らす。
   "mounts": [
-    "source=tex-template-vscode-server-extensions,target=/home/texlive/.vscode-server/extensions,type=volume",
-    "source=tex-template-vscode-server-data,target=/home/texlive/.vscode-server/data,type=volume"
+    "source=tex-template-${devcontainerId}-vscode-server-extensions,target=/home/texlive/.vscode-server/extensions,type=volume",
+    "source=tex-template-${devcontainerId}-vscode-server-data,target=/home/texlive/.vscode-server/data,type=volume"
   ],
   // 初回作成時の自動準備が終わるまで接続を待つ
   "waitFor": "postCreateCommand",
-  // 初回作成時に aux/・out/ 作成と LuaLaTeX の初期キャッシュ生成を行う
+  // 初回作成時に build/・out/ 作成と LuaLaTeX の初期キャッシュ生成を行う
   "postCreateCommand": "bash .devcontainer/postCreate.sh",
-  // 再接続や再起動でも aux/・out/ の権限を直して保存時ビルドを維持する
+  // 再接続や再起動でも build/・out/ の権限を直して保存時ビルドを維持する
   "postStartCommand": "bash .devcontainer/prepareWorkspace.sh",
-  // VS Code Server起動後、未公開のPDFレビュー拡張を構築・導入する。
+  // VS Code Server起動後、PDFレビュー拡張を構築・導入する。
   "postAttachCommand": "node .devcontainer/install-pdf-review.cjs",
   "customizations": {
     "vscode": {

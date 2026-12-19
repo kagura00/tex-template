@@ -31,7 +31,7 @@ function safeRelative(file) {
 }
 
 function validateAnchor(anchor) {
-  if (!anchor || !Number.isInteger(anchor.page) || anchor.page < 1 || anchor.page > 100000 ||
+  if (!anchor || anchor.pending || !Number.isInteger(anchor.page) || anchor.page < 1 || anchor.page > 100000 ||
       !Array.isArray(anchor.rects) || !anchor.rects.length || anchor.rects.length > 2000) {
     throw new Error('コメント範囲が不正です。');
   }
@@ -46,7 +46,7 @@ function validateAnchor(anchor) {
 }
 
 function validate(review) {
-  if (!review || review.format !== FORMAT || review.version !== 1 || !review.pdf ||
+  if (!review || review.format !== FORMAT || ![1, 2].includes(review.version) || !review.pdf ||
       !Array.isArray(review.threads) || review.threads.length > 5000) {
     throw new Error('このファイルは対応するPDFレビュー形式ではありません。');
   }
@@ -69,7 +69,11 @@ function validate(review) {
     requireText(thread.id, 100, 'スレッドID');
     if (ids.has(thread.id)) throw new Error('スレッドIDが重複しています。');
     ids.add(thread.id);
-    validateAnchor(thread.anchor);
+    if (thread.anchor?.pending === true && review.version === 2) {
+      requireText(thread.anchor.quote, 10000, '元の文章', true);
+      if (thread.anchor.page !== 0 || !Array.isArray(thread.anchor.rects) || thread.anchor.rects.length ||
+          thread.anchor.point?.x !== 0 || thread.anchor.point?.y !== 0) throw new Error('未配置のコメントが不正です。');
+    } else validateAnchor(thread.anchor);
     if (!['open', 'resolved'].includes(thread.status) || !Array.isArray(thread.messages) || !thread.messages.length || thread.messages.length > 1000) {
       throw new Error('コメントスレッドが不正です。');
     }
@@ -108,10 +112,17 @@ function applyOperation(review, operation, author) {
     const thread = next.threads.find(t => t.id === operation.threadId);
     if (!thread) throw new Error('対象のコメントが見つかりません。最新の表示を確認してください。');
     if (operation.type === 'reply') thread.messages.push(makeMessage(operation.body));
+    else if (operation.type === 'attach') {
+      if (!thread.anchor.pending) throw new Error('このコメントは配置済みです。');
+      validateAnchor(operation.anchor);
+      thread.anchor = operation.anchor;
+    }
     else if (operation.type === 'resolve') thread.status = thread.status === 'open' ? 'resolved' : 'open';
     else if (operation.type === 'editMessage') {
       const message = thread.messages.find(m => m.id === operation.messageId);
       if (!message) throw new Error('編集対象が見つかりません。');
+      if (operation.originalBody !== undefined && message.body !== operation.originalBody)
+        throw new Error('編集中にコメントが更新されました。入力内容を控え、最新のコメントを確認してください。');
       message.body = requireText(operation.body, 20000, 'コメント').trim();
       message.updatedAt = now;
     } else if (operation.type === 'deleteMessage') {
@@ -121,6 +132,7 @@ function applyOperation(review, operation, author) {
     } else throw new Error('未対応の操作です。');
     thread.updatedAt = now;
   }
+  if (!next.threads.some(t => t.anchor.pending)) next.version = 1;
   return validate(next);
 }
 

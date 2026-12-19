@@ -37,6 +37,10 @@ h2 { margin: 0; font-size: 16px; }
 .panel-heading label { font-size: 11px; }
 .author-label { display: flex; align-items: center; gap: 8px; margin: 12px 0 18px; }
 #author { min-width: 0; flex: 1; }
+.search-row { display: flex; gap: 8px; align-items: center; }
+#search { flex: 1; min-width: 0; }
+.traversal { margin-bottom: 14px; }
+.traversal button { flex: 1; }
 .thread { border: 1px solid var(--border); border-radius: 6px; padding: 12px; margin-bottom: 12px; }
 .thread.selected { border-color: var(--accent); box-shadow: inset 3px 0 var(--accent); }
 .thread.resolved { opacity: .8; }

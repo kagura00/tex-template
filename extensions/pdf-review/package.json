@@ -2,7 +2,7 @@
   "name": "tex-template-pdf-review",
   "displayName": "TeX PDF Review",
   "description": "PDFにコメント・返信を付け、SyncTeXでTeX原稿へ移動するローカルレビュー拡張。",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "publisher": "kagura00",
   "license": "0BSD",
   "repository": { "type": "git", "url": "https://github.com/kagura00/tex-template.git", "directory": "extensions/pdf-review" },
@@ -14,13 +14,23 @@
   "capabilities": { "untrustedWorkspaces": { "supported": false } },
   "contributes": {
     "commands": [
+      { "command": "pdfReview.merge", "title": "PDFレビュー: 同じPDFのレビューを統合" },
+      { "command": "pdfReview.transfer", "title": "PDFレビュー: 改訂版PDFへ引き継ぐ" },
+      { "command": "pdfReview.importAnnotations", "title": "PDFレビュー: PDF注釈を取り込む" },
+      { "command": "pdfReview.exportAnnotations", "title": "PDFレビュー: 注釈付きPDFを書き出す" },
       { "command": "pdfReview.open", "title": "PDFレビュー: PDF／レビューを開く" },
       { "command": "pdfReview.export", "title": "PDFレビュー: レビューを別名で保存" }
     ],
     "customEditors": [{ "viewType": "texTemplate.pdfReview", "displayName": "PDFレビュー", "selector": [{ "filenamePattern": "*.pdfreview" }], "priority": "default" }],
     "menus": {
       "explorer/context": [{ "command": "pdfReview.open", "when": "resourceExtname == .pdf || resourceExtname == .pdfreview", "group": "navigation@10" }],
-      "editor/title": [{ "command": "pdfReview.export", "when": "activeCustomEditorId == texTemplate.pdfReview", "group": "navigation" }]
+      "editor/title": [
+        { "command": "pdfReview.export", "when": "activeCustomEditorId == texTemplate.pdfReview", "group": "navigation" },
+        { "command": "pdfReview.merge", "when": "activeCustomEditorId == texTemplate.pdfReview", "group": "1_review@0" },
+        { "command": "pdfReview.transfer", "when": "activeCustomEditorId == texTemplate.pdfReview", "group": "1_review@1" },
+        { "command": "pdfReview.importAnnotations", "when": "activeCustomEditorId == texTemplate.pdfReview", "group": "1_review@2" },
+        { "command": "pdfReview.exportAnnotations", "when": "activeCustomEditorId == texTemplate.pdfReview", "group": "1_review@3" }
+      ]
     },
     "configuration": {
       "title": "PDFレビュー",
@@ -39,7 +49,7 @@
     "vscode:prepublish": "npm run build",
     "package": "vsce package --no-dependencies --out dist/tex-template-pdf-review.vsix"
   },
-  "dependencies": { "pdfjs-dist": "6.5.438" },
-  "devDependencies": { "@vscode/vsce": "4.1.0", "@vscode/test-electron": "3.1.0", "playwright": "1.65.0" },
-  "overrides": { "minimatch": "11.0.5" }
+  "dependencies": { "pdf-lib": "1.17.1", "pdfjs-dist": "6.5.438" },
+  "devDependencies": { "@vscode/vsce": "4.1.1", "@vscode/test-electron": "4.0.0", "playwright": "1.66.1" },
+  "overrides": { "minimatch": "11.0.19" }
 }

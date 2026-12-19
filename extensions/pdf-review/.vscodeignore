@@ -2,6 +2,7 @@ node_modules/**
 test/**
 scripts/**
 .vscode/**
+.vscode-test/**
 dist/**
 package-lock.json
 **/*.map

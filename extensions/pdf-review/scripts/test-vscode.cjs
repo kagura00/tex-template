@@ -7,7 +7,7 @@ const { runTests } = require('@vscode/test-electron');
   const scratch = await fs.mkdtemp(path.join(os.tmpdir(), 'pdf-review-vscode-'));
   try {
     await runTests({
-      version: '1.143.1',
+      version: process.env.VSCODE_TEST_VERSION || '1.143.0',
       ...(process.env.VSCODE_EXECUTABLE_PATH ? { vscodeExecutablePath: process.env.VSCODE_EXECUTABLE_PATH } : {}),
       extensionDevelopmentPath: path.resolve(__dirname, '..'),
       extensionTestsPath: path.resolve(__dirname, '../test/vscode-suite.cjs'),

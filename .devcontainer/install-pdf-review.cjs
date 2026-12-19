@@ -1,4 +1,4 @@
-// VS Code Serverの起動後に、未公開VSIXを構築してコンテナ側へ導入する。
+// VS Code Serverの起動後に、ローカルVSIXを構築してコンテナ側へ導入する。
 // Gitやワークスペース内のnode_modules、生成済みVSIXには依存しない。
 const fs = require('node:fs/promises');
 const path = require('node:path');
@@ -91,7 +91,7 @@ async function install({ root = extensionRoot, cache = path.join(process.env.XDG
         await fs.copyFile(path.join(root, relative), dest);
       }
       console.log('PDFレビュー: 固定依存から初回のVSIXを作成しています。');
-      await run('npm', ['ci', '--ignore-scripts', '--no-fund'], { cwd: build, stdio: 'inherit', timeout: 600000 });
+      await run('npm', ['ci', '--ignore-scripts', '--no-fund', '--no-audit'], { cwd: build, stdio: 'inherit', timeout: 600000 });
       await run('npm', ['run', 'package'], { cwd: build, stdio: 'inherit' });
       // ビルド完了後にだけキャッシュとして公開する。
       await fs.rename(path.join(build, 'dist/tex-template-pdf-review.vsix'), vsix);

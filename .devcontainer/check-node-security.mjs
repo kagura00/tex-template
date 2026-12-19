@@ -26,4 +26,8 @@ const newer = (a, b) => {
 if (!releases.some(r => r.version === `v${pinned}`)) throw new Error('Pinned release not published');
 const missing = releases.filter(r => r.version.startsWith(`v${major}.`) && r.security && newer(r.version, pinned));
 if (missing.length) throw new Error(`Security update required: ${missing.map(r => r.version).join(', ')}`);
+const npmPin = dockerfile.match(/^ARG NPM_VERSION=(\S+)/m)?.[1];
+const latest = await json('https://registry.npmjs.org/npm/latest');
+if (latest.version !== npmPin) throw new Error(`Review bundled tar and update npm: ${npmPin} -> ${latest.version}`);
+console.log(`npm ${npmPin}: latest stable release`);
 console.log(`Node.js ${pinned}: supported; no newer security release in this major`);

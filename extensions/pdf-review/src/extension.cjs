@@ -28,6 +28,11 @@ function activate(context) {
     return (await vscode.window.showQuickPick(folders.map(f => ({ label: f.name, root: f.uri.fsPath })), { placeHolder: 'TeX原稿のプロジェクトを選択' }))?.root;
   }
 
+  async function snapshot(resource) {
+    try { return await sync.snapshot(resource.fsPath, rootFor(resource)); }
+    catch (error) { vscode.window.showWarningMessage(`PDFレビュー: SyncTeX情報を取り込めませんでした。PDFコメントは利用できます。${error.message}`); }
+  }
+
   async function open(resource) {
     if (!(resource instanceof vscode.Uri)) {
       const current = vscode.window.activeTextEditor?.document.uri;
@@ -47,10 +52,7 @@ function activate(context) {
       if (choice) return vscode.commands.executeCommand('vscode.openWith', target, VIEW);
       return;
     }
-    let snapshot;
-    try { snapshot = await sync.snapshot(resource.fsPath, rootFor(resource)); }
-    catch (error) { vscode.window.showWarningMessage(`PDFレビュー: SyncTeX情報を取り込めませんでした。PDFコメントは利用できます。${error.message}`); }
-    const review = model.create(pdf, path.posix.basename(resource.path), snapshot);
+    const review = model.create(pdf, path.posix.basename(resource.path), await snapshot(resource));
     const content = JSON.stringify(review, null, 2) + '\n';
     if (Buffer.byteLength(content) > model.MAX_REVIEW) throw new Error('レビューの合計が64 MiBを超えています。');
     if (!['file', 'vscode-remote'].includes(target.scheme)) throw new Error('レビューの新規作成はローカル／リモートのファイルシステムに保存してください。');
@@ -96,7 +98,7 @@ function activate(context) {
     const version = session.document.version;
     let review = model.parse(session.document.getText());
     const thread = review.threads.find(t => t.id === message.threadId);
-    if (!thread) throw new Error('コメントが見つかりません。');
+    if (!thread || thread.anchor.pending) throw new Error('移動先がありません。コメントの範囲を指定してください。');
     const root = await chooseRoot(session.document.uri);
     if (!root) return;
     if (!review.sync?.inputs.length) {
@@ -140,18 +142,26 @@ function activate(context) {
   const provider = {
     async resolveCustomTextEditor(document, panel) {
       const session = { document, panel, queue: Promise.resolve() };
-      const draftKey = `draft:${document.uri.toString()}`;
+      const legacyKey = `draft:${document.uri.toString()}`;
+      const keyFor = review => `${legacyKey}:${review.id}:${review.pdf.sha256}`;
+      let draftKey = legacyKey;
       sessions.set(document.uri.toString(), session);
       active = session;
       panel.webview.options = { enableScripts: true, localResourceRoots: [vscode.Uri.joinPath(context.extensionUri, 'media')] };
       panel.webview.html = html(panel.webview, context.extensionUri, vscode);
       const sendState = (withDraft = false) => {
         try {
-          const review = model.parse(document.getText());
+          const review = session.version === document.version ? session.review : model.parse(document.getText());
+          const changed = session.review?.id !== review.id || session.review?.pdf.sha256 !== review.pdf.sha256;
           session.review = review;
+          session.version = document.version;
+          draftKey = keyFor(review);
+          const legacy = context.globalState.get(legacyKey);
+          const saved = context.globalState.get(draftKey) ?? (legacy?.reviewId === review.id && legacy.pdfHash === review.pdf.sha256 ? legacy : null);
+          const { data, ...pdf } = review.pdf;
           panel.webview.postMessage({ type: 'state', version: document.version, dirty: document.isDirty, author: defaultAuthor(),
-            review: { id: review.id, createdAt: review.createdAt, pdf: review.pdf, threads: review.threads, hasSync: Boolean(review.sync?.inputs.length) },
-            ...(withDraft ? { draftState: context.globalState.get(draftKey) || null } : {}) });
+            review: { id: review.id, createdAt: review.createdAt, pdf: withDraft || changed ? review.pdf : pdf, threads: review.threads, hasSync: Boolean(review.sync?.inputs.length) },
+            ...(withDraft || changed ? { draftState: saved } : {}) });
         } catch (error) { panel.webview.postMessage({ type: 'error', message: `レビューを読み込めません: ${error.message}` }); }
       };
       const listener = vscode.workspace.onDidChangeTextDocument(e => { if (e.document.uri.toString() === document.uri.toString()) sendState(); });
@@ -163,6 +173,7 @@ function activate(context) {
         if (message.type === 'draft') {
           const value = message.value;
           try {
+            if (value === null && (message.reviewId !== session.review?.id || message.pdfHash !== session.review?.pdf.sha256)) return;
             if (value !== null) {
               if (value?.reviewId !== session.review?.id || value?.pdfHash !== session.review?.pdf.sha256 ||
                   !['addThread', 'reply', 'editMessage'].includes(value.draft?.type) || typeof value.draft.body !== 'string' ||
@@ -170,7 +181,12 @@ function activate(context) {
               if (value.draft.type === 'addThread') model.validateAnchor(value.draft.anchor);
               else if (!session.review.threads.some(t => t.id === value.draft.threadId)) throw new Error('下書きの返信先が見つかりません。');
             }
-            context.globalState.update(draftKey, value || undefined).catch(error => {
+            const legacy = context.globalState.get(legacyKey);
+            const clearLegacy = legacy?.reviewId === session.review?.id && legacy.pdfHash === session.review?.pdf.sha256;
+            const key = draftKey;
+            context.globalState.update(key, value || undefined).then(() => {
+              if (clearLegacy) return context.globalState.update(legacyKey, undefined);
+            }).catch(error => {
               panel.webview.postMessage({ type: 'error', message: `下書きを保存できません。画面を閉じる前に投稿してください: ${error.message}` });
             });
           } catch (error) { panel.webview.postMessage({ type: 'error', message: error.message }); }
@@ -179,27 +195,34 @@ function activate(context) {
         session.queue = session.queue.then(async () => {
           try {
             if (message.type === 'operation') {
-              if (document.version !== message.version) throw new Error('レビューが更新されました。最新の表示を確認して再操作してください。');
+              if (document.version !== message.version || message.reviewId !== session.review?.id || message.pdfHash !== session.review?.pdf.sha256)
+                throw new Error('レビューが更新されました。最新の表示を確認して再操作してください。');
+              const postingKey = draftKey;
               const author = message.author;
               if (typeof author !== 'string' || !author.trim() || author.length > 100) throw new Error('表示名を入力してください。');
               if (message.operation?.type === 'deleteMessage' && await vscode.window.showWarningMessage('このコメントを削除しますか？', { modal: true }, '削除') !== '削除') {
                 panel.webview.postMessage({ type: 'ack', requestId: message.requestId, canceled: true }); return;
               }
+              if (message.operation?.type === 'editMessage' && typeof message.operation.originalBody !== 'string')
+                throw new Error('編集前の内容を確認できません。下書きを控えてから編集し直してください。');
               const next = model.applyOperation(model.parse(document.getText()), message.operation, author);
               await replace(session, next, message.version);
               sendState();
               try {
-                const draft = context.globalState.get(draftKey)?.draft, op = message.operation;
+                const draft = context.globalState.get(postingKey)?.draft, op = message.operation;
                 if (draft && ['addThread', 'reply', 'editMessage'].includes(op.type) && draft.type === op.type &&
                     draft.body === op.body && draft.threadId === op.threadId && draft.messageId === op.messageId &&
                     (op.type !== 'addThread' || JSON.stringify(draft.anchor) === JSON.stringify(op.anchor))) {
-                  await context.globalState.update(draftKey, undefined);
+                  await context.globalState.update(postingKey, undefined);
                 }
                 await context.globalState.update('author', author.trim());
               } catch (error) {
                 vscode.window.showWarningMessage(`コメントはレビューのタブに反映済みですが、ローカルの下書き・表示名設定を更新できませんでした: ${error.message}`);
               }
-            } else if (message.type === 'navigate') await navigate(session, message);
+            } else if (message.type === 'navigate') {
+              if (message.version !== document.version) throw new Error('レビューの表示を更新して再操作してください。');
+              await navigate(session, message);
+            }
             else return;
             panel.webview.postMessage({ type: 'ack', requestId: message.requestId });
           } catch (error) {
@@ -213,6 +236,10 @@ function activate(context) {
     }
   };
   context.subscriptions.push(vscode.window.registerCustomEditorProvider(VIEW, provider, { webviewOptions: { retainContextWhenHidden: true }, supportsMultipleEditorsPerDocument: false }));
+  for (const action of ['merge', 'transfer', 'importAnnotations', 'exportAnnotations']) {
+    context.subscriptions.push(vscode.commands.registerCommand('pdfReview.' + action, () =>
+      require('./commands.cjs').run(action, { vscode, session: active, readLimited, snapshot, open }).catch(report)));
+  }
   context.subscriptions.push(vscode.commands.registerCommand('pdfReview.open', uri => open(uri).catch(report)));
   context.subscriptions.push(vscode.commands.registerCommand('pdfReview.export', () => exportReview().catch(report)));
 }
