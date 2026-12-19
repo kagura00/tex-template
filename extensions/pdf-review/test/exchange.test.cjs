@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
-const { PDFDocument, PDFHexString } = require('../media/pdfjs/pdf-lib.cjs');
+const { PDFDocument, PDFHexString, PDFDict, PDFName } = require('../media/pdfjs/pdf-lib.cjs');
 const { importPdf, exportPdf } = require('../src/annotations.cjs');
 const { merge, transfer, pagesFromBbox, extractPages } = require('../src/exchange.cjs');
 const model = require('../src/model.cjs');
@@ -56,6 +56,23 @@ test('import independent sticky note and count unsupported annotation', async ()
   assert.equal(skipped, 1);
   assert.equal(review.threads[0].messages[0].body, '付箋');
   assert.equal(review.threads[0].anchor.point.y, 335);
+});
+
+test('external markup keeps its type without a quote and removes orphaned text from the working PDF', async () => {
+  const doc = await PDFDocument.create(), p = doc.addPage([200,400]);
+  const textRef = doc.context.register(PDFHexString.fromText('取り込み前の本文'));
+  p.node.addAnnot(doc.context.register(doc.context.obj({ Type: 'Annot', Subtype: 'Highlight',
+    Rect: [20, 50, 40, 80], QuadPoints: [20,80,40,80,20,50,40,50], Contents: textRef })));
+  const { review } = await importPdf(Buffer.from(await doc.save()), 'external.pdf');
+  assert.equal(review.threads[0].messages[0].body, '取り込み前の本文');
+  const clean = await PDFDocument.load(Buffer.from(review.pdf.data, 'base64'));
+  for (const [, object] of clean.context.enumerateIndirectObjects()) {
+    if (object instanceof PDFHexString) assert.notEqual(object.decodeText(), '取り込み前の本文');
+    if (object instanceof PDFDict) assert.notEqual(object.get(PDFName.of('Subtype'))?.toString(), '/Highlight');
+  }
+  review.threads[0].messages[0].body = '編集後';
+  const after = await PDFDocument.load(await exportPdf(review));
+  assert.equal(after.getPage(0).node.Annots().lookup(0).get(PDFName.of('Subtype')).toString(), '/Highlight');
 });
 
 test('revision transfer only places unique text, leaves ambiguous and region threads for manual attachment', async () => {

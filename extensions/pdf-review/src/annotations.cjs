@@ -1,4 +1,4 @@
-const { PDFDocument, PDFName, PDFString, PDFHexString, PDFArray, PDFDict } = require('../media/pdfjs/pdf-lib.cjs');
+const { PDFDocument, PDFName, PDFString, PDFHexString, PDFArray, PDFDict, PDFRef, PDFStream } = require('../media/pdfjs/pdf-lib.cjs');
 const { randomUUID } = require('node:crypto');
 const model = require('./model.cjs');
 
@@ -34,6 +34,30 @@ function readDate(dict) {
   return new Date().toISOString();
 }
 
+const markup = ['Highlight', 'Underline', 'StrikeOut', 'Squiggly'];
+const supported = [...markup, 'Square', 'Text', 'FreeText'];
+
+// pdf-lib は参照を外した間接オブジェクトも保存する。古い本文・外観を
+// 表示用コピーに残さないよう、トレーラーから辿れるオブジェクトだけを残す。
+function discardUnreferenced(context) {
+  const stack = Object.values(context.trailerInfo), seen = new Set();
+  while (stack.length) {
+    const object = stack.pop();
+    if (!object || seen.has(object)) continue;
+    seen.add(object);
+    if (object instanceof PDFRef) stack.push(context.lookup(object));
+    else if (object instanceof PDFStream) stack.push(object.dict);
+    else if (object instanceof PDFDict) {
+      for (const [, value] of object.entries()) stack.push(value);
+    } else if (object instanceof PDFArray) {
+      for (const value of object.asArray()) stack.push(value);
+    }
+  }
+  for (const [ref] of context.enumerateIndirectObjects()) {
+    if (!seen.has(ref)) context.delete(ref);
+  }
+}
+
 async function importPdf(bytes, name) {
   const pdf = await PDFDocument.load(bytes, { updateMetadata: false });
   const rows = new Map(), threads = [];
@@ -49,11 +73,11 @@ async function importPdf(bytes, name) {
       const type = dict.get(key('Subtype'))?.toString();
       if (['/Link', '/Popup', '/Widget'].includes(type)) continue;
       const body = read(dict, 'Contents').trim();
-      if (!body || !['/Text', '/Highlight', '/Square', '/Underline', '/StrikeOut', '/Squiggly', '/FreeText'].includes(type)) {
+      if (!body || !supported.includes(type?.slice(1))) {
         skipped++; continue;
       }
       const rects = rectangles(dict), [l, b, r, t] = rects[0];
-      const anchor = { page: i + 1, rects, quote: read(dict, 'TexQuote'),
+      const anchor = { page: i + 1, rects, quote: read(dict, 'TexQuote'), annotationType: type.slice(1),
         point: { x: ((l + r) / 2 - x) * unit, y: (y + height - (b + t) / 2) * unit } };
       const message = { id: read(dict, 'TexMessage') || randomUUID(), author: read(dict, 'T').trim() || 'PDF', body, createdAt: readDate(dict) };
       rows.set(dict, { anchor, message, parent: dict.lookup(key('IRT')), dict });
@@ -88,6 +112,10 @@ async function importPdf(bytes, name) {
       if (rows.has(dict) || (dict instanceof PDFDict && dict.get(key('Subtype'))?.toString() === '/Popup' && rows.has(dict.lookup(key('Parent'))))) annots.remove(i);
     }
   }
+  for (const dict of rows.keys()) {
+    for (const field of ['Contents', 'RC', 'AP', 'T', 'Subj', 'TexQuote', 'Popup']) dict.delete(key(field));
+  }
+  discardUnreferenced(pdf.context);
   const review = model.create(Buffer.from(await pdf.save()), name);
   review.threads = threads;
   return { review: model.validate(review), skipped };
@@ -99,6 +127,8 @@ async function exportPdf(review) {
   for (const thread of review.threads) {
     const { page: number, rects, quote } = thread.anchor;
     const page = pdf.getPage(number - 1);
+    const type = supported.includes(thread.anchor.annotationType) && thread.anchor.annotationType !== 'FreeText'
+      ? thread.anchor.annotationType : quote || rects.length > 1 ? 'Highlight' : 'Square';
     const xs = rects.flatMap(r => [r[0], r[2]]), ys = rects.flatMap(r => [r[1], r[3]]);
     const bounds = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
     let parent;
@@ -107,7 +137,7 @@ async function exportPdf(review) {
       const modified = typeof message.updatedAt === 'string' && Number.isFinite(Date.parse(message.updatedAt)) ? message.updatedAt : message.createdAt;
       const annot = pdf.context.obj({
         Type: 'Annot', P: page.ref, F: 4,
-        Subtype: reply ? 'Text' : quote || rects.length > 1 ? 'Highlight' : 'Square',
+        Subtype: reply ? 'Text' : type,
         Rect: reply ? [bounds[0], bounds[3] - 18, bounds[0] + 18, bounds[3]] : bounds,
         T: str(message.author), Contents: str(message.body), NM: str(message.id),
         TexThread: str(thread.id), TexMessage: str(message.id), TexStatus: str(thread.status),
@@ -117,7 +147,7 @@ async function exportPdf(review) {
       if (reply) {
         annot.set(key('IRT'), parent);
         annot.set(key('RT'), key('R'));
-      } else if (quote || rects.length > 1) {
+      } else if (markup.includes(type)) {
         annot.set(key('TexQuote'), str(quote));
         annot.set(key('QuadPoints'), pdf.context.obj(rects.flatMap(([l, b, r, t]) => [l, t, r, t, l, b, r, b])));
         annot.set(key('CA'), pdf.context.obj(0.4));
